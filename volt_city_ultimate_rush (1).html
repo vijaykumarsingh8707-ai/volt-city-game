@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>VOLT CITY — Ultimate Rush</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#070b16;color:#f7fbff;font-family:system-ui,-apple-system,Segoe UI,Arial;overflow:hidden;touch-action:none}
+body{display:flex;align-items:center;justify-content:center}
+#app{width:min(100vw,520px);height:100dvh;max-height:920px;position:relative;overflow:hidden;background:#081329}
+canvas{width:100%;height:100%;display:block}
+.hud{position:absolute;top:0;left:0;right:0;padding:calc(env(safe-area-inset-top) + 12px) 16px 0;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}
+.pill{background:#09172bd9;border:1px solid #2b6684;border-radius:14px;padding:7px 11px;box-shadow:0 5px 24px #0006;font-size:12px;color:#a9c9df;backdrop-filter:blur(8px)}
+.pill b{display:block;color:white;font-size:18px;line-height:1.2}
+#mission{position:absolute;top:83px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#0a1b2dd9;border:1px solid #32617b;border-radius:99px;padding:6px 13px;font-size:11px;color:#aeefff;pointer-events:none}
+#overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:linear-gradient(180deg,#06101ac9,#07101cf0);text-align:center}
+.panel{width:min(100%,360px);padding:24px 20px;border:1px solid #285a77;border-radius:26px;background:linear-gradient(145deg,#10223beF,#0a1428f5);box-shadow:0 20px 70px #0009}
+.logo{font-size:12px;letter-spacing:5px;color:#5ce9ff;font-weight:900}.panel h1{font-size:clamp(34px,10vw,50px);line-height:.95;margin:12px 0;color:white;text-shadow:0 0 25px #00cfff55}.panel p{color:#b7c9dd;font-size:14px;line-height:1.5;margin:14px 0 20px}
+button{border:0;border-radius:15px;padding:14px 22px;background:linear-gradient(100deg,#43e7ed,#9b7cff);color:#061322;font-weight:1000;font-size:15px;letter-spacing:1px;width:100%;box-shadow:0 8px 28px #27d5ef44}
+.small{font-size:11px;color:#829bb5;margin-top:13px}
+#controls{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 18px);left:0;right:0;display:flex;justify-content:space-between;padding:0 22px;pointer-events:none}
+.ctrl{width:66px;height:54px;border:1px solid #61e8f477;background:#0b213ac9;border-radius:17px;color:#e9fcff;font-size:23px;font-weight:900;pointer-events:auto;box-shadow:0 5px 20px #0006}
+#toast{position:absolute;top:130px;left:50%;transform:translateX(-50%);font-weight:900;font-size:14px;color:#fff;text-shadow:0 2px 12px #00cfff;pointer-events:none;opacity:0;transition:opacity .2s}
+</style></head>
+<body><main id="app">
+<canvas id="game" width="480" height="800"></canvas>
+<div class="hud"><div class="pill">SCORE<b id="score">0</b></div><div class="pill">⚡ CHARGE<b id="charge">0%</b></div><div class="pill">BEST<b id="best">0</b></div></div>
+<div id="mission">MISSION: COLLECT 12 COINS</div><div id="toast"></div>
+<div id="controls"><button class="ctrl" id="left">‹</button><button class="ctrl" id="jump">↑</button><button class="ctrl" id="right">›</button></div>
+<div id="overlay"><div class="panel"><div class="logo">VOLT CITY PRESENTS</div><h1>ULTIMATE<br>RUSH</h1><p>Race through a neon city, dodge barriers, jump over roadblocks, collect coins and grab power-ups. Complete missions and beat your best run.</p><button id="play">START GAME</button><div class="small">SWIPE LEFT / RIGHT · TAP TO JUMP · KEYBOARD: ← → SPACE</div></div></div>
+</main>
+<script>
+(()=>{
+const c=document.getElementById('game'),x=c.getContext('2d'),W=480,H=800;
+const $=id=>document.getElementById(id);
+let best=+(localStorage.voltCityBest||0),score=0,coins=0,charge=0,active=false,last=0,time=0,spawn=0,coinSpawn=0,shake=0;
+$('best').textContent=best;
+let player,things,stars,roadOffset,toastTimer;
+const lanes=[145,240,335];
+function reset(){score=0;coins=0;charge=0;time=0;spawn=0;coinSpawn=0;roadOffset=0;shake=0;things=[];stars=Array.from({length:70},()=>({x:Math.random()*480,y:Math.random()*800,s:Math.random()*2+0.5}));player={lane:1,x:240,y:650,jump:0,vy:0,shield:0,magnet:0};updateHud()}
+function updateHud(){$('score').textContent=Math.floor(score);$('charge').textContent=Math.floor(charge)+'%';$('mission').textContent=coins<12?`MISSION: COLLECT ${12-coins} MORE COINS`:'MISSION COMPLETE: BONUS +500';}
+function say(t){$('toast').textContent=t;$('toast').style.opacity=1;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').style.opacity=0,850)}
+function move(d){if(!active)return;player.lane=Math.max(0,Math.min(2,player.lane+d));}
+function jump(){if(active&&player.jump<=0){player.vy=-13.5}}
+function start(){reset();active=true;$('overlay').style.display='none';last=performance.now();requestAnimationFrame(loop)}
+function finish(){active=false;let s=Math.floor(score);if(s>best){best=s;localStorage.voltCityBest=best;$('best').textContent=best}
+$('overlay').innerHTML=`<div class="panel"><div class="logo">RUN COMPLETE</div><h1>${s>best?'NEW BEST!':'NICE RUN!'}</h1><p>Score <b>${s}</b><br>Coins <b>${coins}</b><br>Best <b>${best}</b><br><br>${coins>=12?'Mission completed! +500 bonus earned.':'Keep going — finish the coin mission next run.'}</p><button id="again">PLAY AGAIN</button><div class="small">Every run gets faster. Can you master the city?</div></div>`;$('overlay').style.display='flex';$('again').onclick=start;}
+function roundedRect(ctx,x0,y0,w,h,r){ctx.beginPath();ctx.roundRect(x0,y0,w,h,r)}
+function drawRoad(dt){
+let grad=x.createLinearGradient(0,0,0,H);grad.addColorStop(0,'#0b2340');grad.addColorStop(1,'#11132b');x.fillStyle=grad;x.fillRect(0,0,W,H);
+for(let s of stars){s.y+=dt*35;if(s.y>H){s.y=0;s.x=Math.random()*W}x.fillStyle='#9adfff55';x.fillRect(s.x,s.y,s.s,s.s)}
+// skyline
+for(let i=0;i<12;i++){let bw=34,bh=80+(i*37%100),bx=i*43-5;x.fillStyle=i%2?'#102b49':'#14213d';x.fillRect(bx,250-bh,bw,bh);for(let yy=260-bh;yy<245;yy+=18)for(let xx=bx+7;xx<bx+bw-4;xx+=12){x.fillStyle='#39d9e755';x.fillRect(xx,yy,4,6)}}
+x.fillStyle='#111a2b';x.fillRect(90,0,300,H);x.fillStyle='#253b56';x.fillRect(88,0,4,H);x.fillRect(390,0,3,H);
+roadOffset=(roadOffset+dt*(270+Math.min(260,score/3)))%90;
+for(let y=-90+roadOffset;y<H;y+=90){x.fillStyle='#8caac233';x.fillRect(188,y,3,42);x.fillRect(289,y,3,42)}
+x.fillStyle='#38dff022';x.fillRect(91,0,3,H);x.fillRect(387,0,3,H);
+}
+function spawnThing(){
+let lane=Math.floor(Math.random()*3),r=Math.random();
+if(r<.62)things.push({type:r<.29?'block':'bar',lane,y:-70,done:false});
+else if(r<.82)things.push({type:'coin',lane,y:-30,done:false});
+else things.push({type:'power',lane,y:-30,done:false});
+}
+function drawThing(o){
+let xx=lanes[o.lane],yy=o.y;
+if(o.type==='coin'){x.save();x.shadowColor='#ffe36a';x.shadowBlur=18;x.fillStyle='#ffdf5a';x.beginPath();x.arc(xx,yy,12,0,Math.PI*2);x.fill();x.fillStyle='#fff6bd';x.beginPath();x.arc(xx,yy,5,0,Math.PI*2);x.fill();x.restore()}
+else if(o.type==='power'){x.save();x.shadowColor='#43f5ff';x.shadowBlur=20;x.fillStyle='#50f2ff';x.beginPath();x.moveTo(xx,yy-15);x.lineTo(xx+13,yy);x.lineTo(xx,yy+15);x.lineTo(xx-13,yy);x.closePath();x.fill();x.restore()}
+else{let w=o.type==='bar'?66:54,h=o.type==='bar'?24:48;x.save();x.shadowColor='#ff426d';x.shadowBlur=17;let g=x.createLinearGradient(xx-w/2,yy,xx+w/2,yy+h);g.addColorStop(0,'#ff426d');g.addColorStop(1,'#a51655');x.fillStyle=g;roundedRect(x,xx-w/2,yy-h/2,w,h,8);x.fill();x.restore();x.fillStyle='#ffd5e1';x.fillRect(xx-w/2+8,yy-3,w-16,5)}
+}
+function loop(now){if(!active)return;let dt=Math.min(2.2,(now-last)/16.67);last=now;time+=dt;score+=dt*.7;let pace=5.1+Math.min(7,score/190);
+drawRoad(dt);
+spawn+=dt;if(spawn>Math.max(24,54-score/22)){spawn=0;spawnThing()}
+coinSpawn+=dt;
+for(let o of things){o.y+=pace*dt;drawThing(o);
+let same=o.lane===player.lane,near=Math.abs(o.y-player.y)<38;
+if(same&&near&&!o.done){
+if(o.type==='coin'){coins++;score+=45;o.done=true;charge=Math.min(100,charge+8);say('+45 COINS')}
+else if(o.type==='power'){player.shield=480;player.magnet=300;charge=Math.min(100,charge+25);o.done=true;say('SHIELD + MAGNET!')}
+else if(o.type==='bar'&&player.jump>22){o.done=true;score+=25;say('CLEAN JUMP!')}
+else if(player.shield>0){player.shield=0;o.done=true;burstFlash();say('SHIELD SAVED YOU')}
+else{shake=12;finish();return}
+}
+if(o.type==='coin'&&player.magnet>0&&Math.abs(o.y-player.y)<125&&!o.done){o.lane=player.lane}
+}
+things=things.filter(o=>o.y<H+80&&!o.done);
+if(player.vy!==0||player.jump>0){player.jump+=player.vy*dt;player.vy+=.72*dt;if(player.jump>0){player.jump=0;player.vy=0}}
+if(player.shield>0)player.shield-=dt;if(player.magnet>0)player.magnet-=dt;
+if(coins>=12&&coins===12){score+=500;say('MISSION BONUS +500')}
+if(charge>=100){charge=0;player.shield=520;say('⚡ SUPER SHIELD!')}
+updateHud();
+// runner
+let px=lanes[player.lane],py=player.y-player.jump;
+x.save();if(shake>0){x.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake*=.78}
+if(player.shield>0){x.strokeStyle='#50f4ff';x.lineWidth=3;x.shadowColor='#50f4ff';x.shadowBlur=22;x.beginPath();x.arc(px,py,37,0,Math.PI*2);x.stroke()}
+x.shadowColor='#00eaff';x.shadowBlur=22;x.fillStyle='#d8fcff';roundedRect(x,px-17,py-29,34,45,11);x.fill();x.shadowBlur=0;x.fillStyle='#172c4b';roundedRect(x,px-11,py-20,22,12,5);x.fill();x.fillStyle='#4ceaff';x.fillRect(px-12,py+20,8,8);x.fillRect(px+4,py+20,8,8);x.restore();
+if(player.jump>4){x.fillStyle='#d8ffff22';x.beginPath();x.ellipse(px,player.y+20,23,7,0,0,Math.PI*2);x.fill()}
+requestAnimationFrame(loop)}
+function burstFlash(){x.fillStyle='#50f4ff22';x.fillRect(0,0,W,H)}
+$('play').onclick=start;$('left').onclick=()=>move(-1);$('right').onclick=()=>move(1);$('jump').onclick=jump;
+document.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='a')move(-1);if(e.key==='ArrowRight'||e.key==='d')move(1);if(e.key===' '||e.key==='ArrowUp')jump()});
+let sx=0,sy=0;c.addEventListener('pointerdown',e=>{sx=e.clientX;sy=e.clientY});
+c.addEventListener('pointerup',e=>{let dx=e.clientX-sx,dy=e.clientY-sy;if(Math.abs(dx)>25){move(dx>0?1:-1)}else if(dy<-18||Math.abs(dy)<18){jump()}});
+reset();drawRoad(0);
+})();
+</script></main></body></html>
